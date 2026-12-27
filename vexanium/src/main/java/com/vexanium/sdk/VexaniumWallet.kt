@@ -1,5 +1,6 @@
 package com.vexanium.sdk
 
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -42,26 +43,24 @@ class VexaniumWallet(
         symbol: String = VexaniumApi.NATIVE_SYMBOL,
     ): VexBalance = withContext(Dispatchers.IO) {
         val balances = api.getCurrencyBalance(contract, accountName, symbol)
-        val raw = balances.firstOrNull() ?: return@withContext VexBalance(accountName, 0.0, symbol)
-        val parts = raw.trim().split(" ")
-        VexBalance(
-            account = accountName,
-            amount = parts[0].toDoubleOrNull() ?: 0.0,
-            symbol = parts.getOrElse(1) { symbol },
-        )
+        if (balances.isEmpty()) return@withContext VexBalance(accountName, 0.0, symbol)
+        val raw = balances.singleOrNull() ?: throw VexaniumException("Ambiguous balance response")
+        val balance = parseBalance(raw)
+        if (balance.symbol != symbol) throw VexaniumException("Unexpected balance symbol")
+        balance
     }
 
     suspend fun getAllBalances(contract: String = VexaniumApi.TOKEN_CONTRACT): List<VexBalance> =
         withContext(Dispatchers.IO) {
-            api.getCurrencyBalance(contract, accountName).map { raw ->
-                val parts = raw.trim().split(" ")
-                VexBalance(
-                    account = accountName,
-                    amount = parts[0].toDoubleOrNull() ?: 0.0,
-                    symbol = parts.getOrElse(1) { "?" },
-                )
-            }
+            api.getCurrencyBalance(contract, accountName).map(::parseBalance)
         }
+
+    private fun parseBalance(raw: String): VexBalance {
+        val match = ASSET.matchEntire(raw.trim()) ?: throw VexaniumException("Invalid balance asset")
+        val amount = match.groupValues[1].toDoubleOrNull()
+        if (amount == null || !amount.isFinite()) throw VexaniumException("Invalid balance amount")
+        return VexBalance(accountName, amount, match.groupValues[2])
+    }
 
     suspend fun getAccountInfo(): VexAccountInfo = withContext(Dispatchers.IO) {
         api.getAccount(accountName)
@@ -299,6 +298,8 @@ class VexaniumWallet(
     val publicKey: String get() = key.publicKeyString
 
     companion object {
+        private val ASSET = Regex("""(-?[0-9]+(?:[.][0-9]+)?) ([A-Z]{1,7})""")
+
         /** Transaction valid for 2 minutes after signing. */
         private const val TX_EXPIRY_SECONDS = 120L
 
@@ -307,7 +308,7 @@ class VexaniumWallet(
          * Example: formatQuantity(1.5, 4, "VEX") → "1.5000 VEX"
          */
         fun formatQuantity(amount: Double, precision: Int = 4, symbol: String = "VEX"): String {
-            return "%.${precision}f $symbol".format(amount)
+            return "%.${precision}f %s".format(Locale.ROOT, amount, symbol)
         }
     }
 }

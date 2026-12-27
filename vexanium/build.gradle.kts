@@ -27,6 +27,7 @@ dependencies {
     api(libs.okhttp)
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")
 }
 
 afterEvaluate {
@@ -36,7 +37,7 @@ afterEvaluate {
                 from(components["release"])
                 groupId = "com.github.pixelgenius-id"
                 artifactId = "vexanium-sdk-android"
-                version = "0.2.1"
+                version = "0.2.2"
             }
         }
     }

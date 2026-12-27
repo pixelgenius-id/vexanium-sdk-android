@@ -5,6 +5,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -122,23 +123,11 @@ class VexaniumApi(
      * Use this for contract actions not covered by the SDK.
      */
     fun post(path: String, body: JSONObject): JSONObject {
-        val request = Request.Builder()
-            .url("$nodeUrl$path")
-            .post(body.toString().toRequestBody(json))
-            .build()
-        httpClient.newCall(request).execute().use { resp ->
-            val text = resp.body?.string() ?: throw VexaniumException("Empty response from $path")
-            val obj = JSONObject(text)
-            if (obj.has("error")) {
-                val err = obj.getJSONObject("error")
-                val detailMsg = err.optJSONArray("details")
-                    ?.optJSONObject(0)?.optString("message") ?: ""
-                val what = err.optString("what", "")
-                val msg = if (detailMsg.isNotEmpty()) detailMsg else what
-                throw VexaniumException(msg.ifEmpty { "Unknown RPC error" })
-            }
-            return obj
+        val result = JSONObject(execute(postRequest(path, body)))
+        if (result.has("error")) {
+            throw VexaniumException(result.rpcMessage() ?: "Unknown RPC error")
         }
+        return result
     }
 
     /**
@@ -146,22 +135,39 @@ class VexaniumApi(
      */
     fun get(path: String): JSONObject {
         val request = Request.Builder().url("$nodeUrl$path").get().build()
-        httpClient.newCall(request).execute().use { resp ->
-            val text = resp.body?.string() ?: throw VexaniumException("Empty response from $path")
-            return JSONObject(text)
-        }
+        return JSONObject(execute(request))
     }
 
-    private fun postArray(path: String, body: JSONObject): JSONArray {
-        val request = Request.Builder()
+    private fun postArray(path: String, body: JSONObject): JSONArray =
+        JSONArray(execute(postRequest(path, body)))
+
+    private fun postRequest(path: String, body: JSONObject): Request =
+        Request.Builder()
             .url("$nodeUrl$path")
             .post(body.toString().toRequestBody(json))
             .build()
-        httpClient.newCall(request).execute().use { resp ->
-            val text = resp.body?.string() ?: throw VexaniumException("Empty response from $path")
-            return JSONArray(text)
-        }
+
+    private fun JSONObject.rpcMessage(): String? {
+        val error = optJSONObject("error") ?: return null
+        val detail = error.optJSONArray("details")?.optJSONObject(0)?.optString("message")
+        return detail?.takeIf { it.isNotBlank() } ?: error.optString("what").takeIf { it.isNotBlank() }
     }
+
+    private fun execute(request: Request): String =
+        httpClient.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            // A failed request can still contain valid JSON, including an empty balance array.
+            if (!response.isSuccessful) {
+                val message = try {
+                    JSONObject(text).rpcMessage()
+                } catch (_: JSONException) {
+                    null
+                }
+                throw VexaniumException(message ?: "Chain API HTTP ${response.code}")
+            }
+            if (text.isBlank()) throw VexaniumException("Empty response from ${request.url.encodedPath}")
+            text
+        }
 
     companion object {
         const val SYSTEM_CONTRACT = "vexcore"

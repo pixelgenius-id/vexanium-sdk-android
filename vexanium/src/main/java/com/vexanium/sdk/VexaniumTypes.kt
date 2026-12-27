@@ -1,5 +1,6 @@
 package com.vexanium.sdk
 
+import java.util.Locale
 import org.json.JSONObject
 
 // ── API response models ──────────────────────────────────────────────────────
@@ -77,11 +78,8 @@ data class VexBalance(
 ) {
     override fun toString() = "${formatAmount(amount)} $symbol"
 
-    private fun formatAmount(v: Double): String {
-        val s = "%.4f".format(v)
-        return s.trimEnd('0').trimEnd('.')
-            .let { if (!it.contains('.')) it else it }
-    }
+    private fun formatAmount(v: Double): String =
+        "%.4f".format(Locale.ROOT, v).trimEnd('0').trimEnd('.')
 }
 
 /**
@@ -146,7 +144,7 @@ data class VexToken(
     val contract: String,
 ) {
     /** Antelope asset string, e.g. "1.5000 VEX". */
-    fun asAsset(): String = "%.${precision}f %s".format(amount, symbol)
+    fun asAsset(): String = "%.${precision}f %s".format(Locale.ROOT, amount, symbol)
 
     companion object {
         fun from(json: JSONObject) = VexToken(
